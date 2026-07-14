@@ -5,7 +5,7 @@
 \title{Create Console Agent}
 \usage{
 create_console_agent(
-  working_dir = tempdir(),
+  working_dir = getwd(),
   sandbox_mode = "permissive",
   additional_tools = NULL,
   language = "auto",
@@ -16,7 +16,9 @@ create_console_agent(
 )
 }
 \arguments{
-\item{working_dir}{Working directory for sandboxed tool execution. Defaults to \code{tempdir()}.}
+\item{working_dir}{Working directory for sandboxed tool execution.
+Defaults to the R session's current working directory (\code{getwd()}), so
+the agent works where you work; pass \code{tempdir()} to isolate tool runs.}
 
 \item{sandbox_mode}{Sandbox mode: "strict", "permissive", or "none" (default: "permissive").}
 

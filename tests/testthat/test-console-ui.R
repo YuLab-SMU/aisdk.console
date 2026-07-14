@@ -1535,3 +1535,130 @@ test_that("console_send_user_message restores history on send errors", {
   expect_equal(session$get_history()[[1]]$content, "existing")
   expect_equal(aisdk.console:::console_app_get_current_turn(app_state)$phase, "error")
 })
+
+# --- Issue #28: RStudio multi-line input captured as one message -------------
+
+test_that("console readline captures editor-run multiline input as one message", {
+  state <- aisdk.console:::console_create_input_state()
+  selection_text <- paste(c(
+    "1. unpack the tar archive",
+    "2. one folder per sample",
+    "3. keep h5 and spatial together"
+  ), collapse = "\n")
+  lines <- c(
+    "1. unpack the tar archive",
+    "2. one folder per sample",
+    "3. keep h5 and spatial together",
+    "next turn"
+  )
+  index <- 0L
+  fake_readline <- function(prompt) {
+    index <<- index + 1L
+    lines[[index]]
+  }
+
+  local_mocked_bindings(
+    console_running_in_rstudio = function() TRUE,
+    console_rstudio_editor_selection = function() selection_text
+  )
+
+  first <- aisdk.console:::readline_multiline(
+    state,
+    readline_fn = fake_readline,
+    quiet = TRUE,
+    clipboard_fn = function() NULL
+  )
+  expect_equal(first, selection_text)
+  expect_equal(
+    state$pending_paste_drain,
+    c("2. one folder per sample", "3. keep h5 and spatial together")
+  )
+
+  drained_one <- aisdk.console:::readline_multiline(
+    state, readline_fn = fake_readline, quiet = TRUE, clipboard_fn = function() NULL
+  )
+  drained_two <- aisdk.console:::readline_multiline(
+    state, readline_fn = fake_readline, quiet = TRUE, clipboard_fn = function() NULL
+  )
+  expect_equal(drained_one, "")
+  expect_equal(drained_two, "")
+
+  # After the drain, unrelated input flows through unchanged even though the
+  # stale selection is still around (its first line no longer matches).
+  nxt <- aisdk.console:::readline_multiline(
+    state, readline_fn = fake_readline, quiet = TRUE, clipboard_fn = function() NULL
+  )
+  expect_equal(nxt, "next turn")
+})
+
+test_that("console readline treats short multi-line clipboard paste as one message", {
+  state <- aisdk.console:::console_create_input_state()
+  clipboard_text <- "first instruction line\nsecond instruction line"
+  lines <- c("first instruction line", "second instruction line", "after")
+  index <- 0L
+  fake_readline <- function(prompt) {
+    index <<- index + 1L
+    lines[[index]]
+  }
+
+  local_mocked_bindings(
+    console_running_in_rstudio = function() TRUE
+  )
+
+  first <- aisdk.console:::readline_multiline(
+    state,
+    readline_fn = fake_readline,
+    quiet = TRUE,
+    clipboard_fn = function() clipboard_text
+  )
+  expect_equal(first, clipboard_text)
+  expect_equal(state$pending_paste_drain, "second instruction line")
+  expect_null(state$pending_paste)
+
+  drained <- aisdk.console:::readline_multiline(
+    state, readline_fn = fake_readline, quiet = TRUE, clipboard_fn = function() clipboard_text
+  )
+  expect_equal(drained, "")
+
+  nxt <- aisdk.console:::readline_multiline(
+    state, readline_fn = fake_readline, quiet = TRUE, clipboard_fn = function() clipboard_text
+  )
+  expect_equal(nxt, "after")
+})
+
+test_that("multiline capture requires the exact first line and skips commands", {
+  local_mocked_bindings(
+    console_running_in_rstudio = function() TRUE
+  )
+
+  block <- "alpha\nbeta"
+  expect_equal(
+    aisdk.console:::console_rstudio_multiline_capture(
+      "alpha", clipboard_fn = function() block, selection_fn = function() NULL
+    ),
+    block
+  )
+  # Typed line is not the first line of the block -> no capture.
+  expect_null(aisdk.console:::console_rstudio_multiline_capture(
+    "beta", clipboard_fn = function() block, selection_fn = function() NULL
+  ))
+  # Slash commands are never captured.
+  expect_null(aisdk.console:::console_rstudio_multiline_capture(
+    "/help", clipboard_fn = function() "/help\nmore", selection_fn = function() NULL
+  ))
+  # Single-line sources are left to the normal path.
+  expect_null(aisdk.console:::console_rstudio_multiline_capture(
+    "alpha", clipboard_fn = function() "alpha", selection_fn = function() NULL
+  ))
+  # Blocks whose tail is only whitespace stay single-line.
+  expect_null(aisdk.console:::console_rstudio_multiline_capture(
+    "alpha", clipboard_fn = function() "alpha\n   ", selection_fn = function() NULL
+  ))
+  # Editor selection is used when the clipboard does not match.
+  expect_equal(
+    aisdk.console:::console_rstudio_multiline_capture(
+      "alpha", clipboard_fn = function() NULL, selection_fn = function() block
+    ),
+    block
+  )
+})

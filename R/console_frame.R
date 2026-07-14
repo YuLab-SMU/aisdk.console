@@ -11,9 +11,12 @@ NULL
 build_console_frame <- function(state,
                                 turn = console_app_get_current_turn(state),
                                 overlay = console_app_get_active_overlay(state)) {
+  # ASCII fallback in non-UTF-8 locales (e.g. some RStudio Server setups),
+  # where "\u2500" renders as "?" (issue #31).
+  rule_char <- if (isTRUE(state$capabilities$unicode)) "\u2500" else "-"
   status_lines <- c(
     build_console_status_lines(state),
-    strrep("\u2500", max(40L, min(getOption("width", 80), 120L)))
+    strrep(rule_char, max(40L, min(getOption("width", 80), 120L)))
   )
 
   timeline_lines <- if (identical(state$view_mode, "inspect")) {

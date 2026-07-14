@@ -43,7 +43,9 @@ NULL
 #' @param skills Optional skill paths, `"auto"`, or a SkillRegistry object for
 #'   the built-in console agent. Defaults to automatic skill discovery when
 #'   `agent = "auto"`.
-#' @param working_dir Working directory for sandboxed console tools. Defaults to `tempdir()`.
+#' @param working_dir Working directory for sandboxed console tools. Defaults
+#'   to the R session's current working directory (`getwd()`), so the agent
+#'   works where you work; pass `tempdir()` to isolate tool runs instead.
 #' @param sandbox_mode Sandbox mode for the console agent: "strict", "permissive" (default), or "none".
 #' @param show_thinking Logical. Whether to show model thinking blocks when the
 #'   provider exposes them. Defaults to `verbose`.
@@ -78,6 +80,7 @@ NULL
 #'   # Available commands in the chat:
 #'   # /quit or /exit - End the chat
 #'   # /save [path]   - Save session to file
+#'   # /export [path] - Export transcript as Markdown (.md) or R Markdown (.Rmd)
 #'   # /load [path]   - Load session from file
 #'   # /model         - Open the provider/model chooser
 #'   # /model [id]    - Switch to a different model
@@ -106,7 +109,7 @@ console_chat <- function(session = NULL,
                          verbose = FALSE,
                          agent = "auto",
                          skills = NULL,
-                         working_dir = tempdir(),
+                         working_dir = getwd(),
                          sandbox_mode = "permissive",
                          show_thinking = verbose,
                          startup_dir = getwd(),
@@ -139,9 +142,9 @@ console_chat <- function(session = NULL,
   }
 
   working_dir <- if (missing(working_dir) && inherits(session, "ChatSession")) {
-    console_session_directory(session, key = "console_working_dir", default = tempdir())
+    console_session_directory(session, key = "console_working_dir", default = getwd())
   } else {
-    console_resolve_directory(working_dir, fallback = tempdir())
+    console_resolve_directory(working_dir, fallback = getwd())
   }
   startup_dir <- if (missing(startup_dir) && inherits(session, "ChatSession")) {
     console_session_directory(session, key = "console_startup_dir", default = getwd())
@@ -293,6 +296,10 @@ console_chat <- function(session = NULL,
   }
   render_console_frame(build_console_frame(app_state), state = app_state, force = TRUE)
   cli::cli_text("Type {.code /help} for commands, {.code /quit} to exit.")
+  # RStudio (especially Server) buffers console output written during a busy
+  # top-level call; without an explicit flush the banner can stay invisible
+  # while the REPL blocks in readline(), which looks like a freeze (issue #31).
+  utils::flush.console()
 
   input_state <- console_create_input_state(session, history_path = console_chat_history_path())
   if (!is.null(initial_prompt) && nzchar(trimws(initial_prompt))) {
@@ -953,6 +960,9 @@ readline_multiline <- function(input_state = NULL,
       cli::cli_alert_info("Pending pasted code: press Enter to send it, type instructions to attach, or run slash commands without consuming it.")
     }
   }
+  # Flush pending console output before blocking on input so RStudio Server
+  # renders everything printed this turn (issue #31).
+  utils::flush.console()
 
   input_event <- console_read_input_event(
     prompt = if (draining_paste) "" else if (!is.null(input_state$pending_paste)) "  [paste pending] " else "  ",
@@ -994,6 +1004,30 @@ readline_multiline <- function(input_state = NULL,
     input <- console_consume_pending_paste(input_state, input)
     console_input_history_add(input_state, input)
     return(input)
+  }
+
+  multiline <- console_rstudio_multiline_capture(input, clipboard_fn = clipboard_fn)
+  if (!is.null(multiline)) {
+    if (console_should_file_paste(multiline)) {
+      paste_ref <- console_save_paste_event(multiline, output_dir = paste_output_dir)
+      if (nzchar(paste_ref$message %||% "")) {
+        console_queue_paste_drain(input_state, multiline, initial_lines = input, paste_ref = paste_ref)
+        input_state$pending_paste <- paste_ref
+        if (!isTRUE(quiet)) {
+          console_clear_paste_echo(initial_lines = input)
+        }
+        if (!isTRUE(quiet) && console_pending_paste_drain_empty(input_state)) {
+          console_show_paste_notice(paste_ref)
+        }
+        return("")
+      }
+    }
+    console_queue_paste_drain(input_state, multiline, initial_lines = input)
+    if (!isTRUE(quiet)) {
+      console_echo_captured_tail(multiline, initial_lines = input)
+    }
+    console_input_history_add(input_state, multiline)
+    return(multiline)
   }
 
   if (console_should_auto_paste(input) || console_should_rstudio_clipboard_paste(input, clipboard_fn)) {
@@ -1558,6 +1592,79 @@ console_should_rstudio_clipboard_paste <- function(input, clipboard_fn = console
 }
 
 #' @keywords internal
+# Text of the current source-editor selection, or NULL. The active document
+# check keeps hand-typed console input out: running lines with Ctrl+Enter
+# leaves focus in the editor, typing into the console focuses "#console".
+console_rstudio_editor_selection <- function() {
+  if (!console_running_in_rstudio()) {
+    return(NULL)
+  }
+  ctx <- tryCatch(rstudioapi::getActiveDocumentContext(), error = function(e) NULL)
+  if (is.null(ctx) || identical(ctx$id %||% "", "#console")) {
+    return(NULL)
+  }
+  selection <- tryCatch(rstudioapi::primary_selection(ctx), error = function(e) NULL)
+  text <- selection$text %||% ""
+  if (!is.character(text) || length(text) != 1L || !nzchar(text)) {
+    return(NULL)
+  }
+  text
+}
+
+#' @keywords internal
+# RStudio delivers multi-line input line by line: Cmd+V pastes and editor
+# runs (Ctrl+Enter on a selection) both queue the lines on stdin, so a plain
+# readline() loop would treat each line as its own turn (issue #28). When the
+# just-read line is exactly the first line of the clipboard or of the active
+# source-editor selection, treat that whole block as the intended input; the
+# queued tail lines are consumed by the paste-drain machinery, and a drain
+# mismatch clears the queue so false positives self-correct.
+console_rstudio_multiline_capture <- function(input,
+                                              clipboard_fn = console_read_clipboard,
+                                              selection_fn = console_rstudio_editor_selection) {
+  trimmed <- trimws(input %||% "")
+  if (!nzchar(trimmed) || startsWith(trimmed, "/")) {
+    return(NULL)
+  }
+  if (!console_running_in_rstudio()) {
+    return(NULL)
+  }
+
+  match_block <- function(text) {
+    text <- console_normalize_paste_text(text)
+    if (!nzchar(text) || !grepl("\n", text, fixed = TRUE)) {
+      return(NULL)
+    }
+    lines <- console_normalize_input_lines(text)
+    if (length(lines) < 2L || !identical(trimws(lines[[1]]), trimmed)) {
+      return(NULL)
+    }
+    if (!any(nzchar(trimws(lines[-1L])))) {
+      return(NULL)
+    }
+    text
+  }
+
+  block <- match_block(tryCatch(clipboard_fn(), error = function(e) NULL))
+  if (is.null(block)) {
+    block <- match_block(tryCatch(selection_fn(), error = function(e) NULL))
+  }
+  block
+}
+
+#' @keywords internal
+# Echo the captured tail lines under the already-echoed first line so the
+# You: block shows the full message that was just captured.
+console_echo_captured_tail <- function(text, initial_lines = character(0)) {
+  tail_lines <- console_submitted_paste_tail_lines(text, initial_lines)
+  for (line in tail_lines) {
+    cat("  ", line, "\n", sep = "")
+  }
+  utils::flush.console()
+  invisible(TRUE)
+}
+
+#' @keywords internal
 console_normalize_input_lines <- function(lines = character(0)) {
   lines <- lines %||% character(0)
   if (!is.character(lines) || length(lines) == 0L) {
@@ -1880,6 +1987,7 @@ console_input_history_recall <- function(input_state,
 
 #' @keywords internal
 console_readline_with_input_history <- function(prompt = "  ", input_state = NULL) {
+  utils::flush.console()
   history_path <- input_state$history_path %||% NULL
   if (is.null(input_state) || is.null(history_path) || !interactive()) {
     return(readline(prompt))
@@ -2266,6 +2374,73 @@ console_model_settings_lines <- function(session) {
 }
 
 #' @keywords internal
+# Flatten a message's content (plain string or list of content blocks) into
+# text for the transcript export.
+console_message_text <- function(content) {
+  if (is.null(content)) {
+    return("")
+  }
+  if (is.character(content)) {
+    return(paste(content, collapse = "\n"))
+  }
+  if (is.list(content)) {
+    parts <- vapply(content, function(block) {
+      if (is.character(block)) {
+        paste(block, collapse = "\n")
+      } else if (is.list(block) && is.character(block$text %||% NULL)) {
+        paste(block$text, collapse = "\n")
+      } else {
+        ""
+      }
+    }, character(1))
+    return(paste(parts[nzchar(parts)], collapse = "\n"))
+  }
+  ""
+}
+
+#' @keywords internal
+# Write the visible conversation (user/assistant turns) as Markdown; a .Rmd
+# path gets a YAML header so the file knits as-is (issue #30).
+console_export_transcript <- function(session, path = "chat_transcript.md") {
+  history <- session$get_history()
+  model_id <- tryCatch(session$get_model_id() %||% "", error = function(e) "")
+  stamp <- format(Sys.time(), "%Y-%m-%d %H:%M:%S")
+
+  lines <- if (grepl("\\.rmd$", tolower(path %||% ""))) {
+    c(
+      "---",
+      "title: \"aisdk console chat\"",
+      paste0("date: \"", stamp, "\""),
+      "output: html_document",
+      "---",
+      ""
+    )
+  } else {
+    c("# aisdk console chat", "")
+  }
+  if (nzchar(model_id)) {
+    lines <- c(lines, paste0("- Model: `", model_id, "`"))
+  }
+  lines <- c(lines, paste0("- Exported: ", stamp), "")
+
+  for (msg in history) {
+    role <- tolower(msg$role %||% "")
+    if (!role %in% c("user", "assistant")) {
+      next
+    }
+    text <- console_message_text(msg$content)
+    if (!nzchar(trimws(text))) {
+      next
+    }
+    heading <- if (identical(role, "user")) "## You" else "## Assistant"
+    lines <- c(lines, heading, "", text, "")
+  }
+
+  writeLines(lines, path, useBytes = TRUE)
+  invisible(path)
+}
+
+#' @keywords internal
 handle_command <- function(input,
                            session,
                            stream,
@@ -2302,6 +2477,7 @@ handle_command <- function(input,
       cli::cli_ul(c(
         "{.code /quit}, {.code /exit} - End the chat session",
         "{.code /save [path]} - Save session (default: chat_session.rds)",
+        "{.code /export [path]} - Export transcript as Markdown or R Markdown (default: chat_transcript.md)",
         "{.code /load <path>} - Load a saved session",
         "{.code /model} - Open the provider/model chooser",
         "{.code /model <id>} - Switch model directly (e.g., openai:gpt-4o)",
@@ -2353,6 +2529,18 @@ handle_command <- function(input,
         },
         error = function(e) {
           cli::cli_alert_danger("Failed to save: {conditionMessage(e)}")
+        }
+      )
+    },
+    "/export" = {
+      path <- if (length(args) > 0) args[1] else "chat_transcript.md"
+      tryCatch(
+        {
+          console_export_transcript(session, path)
+          cli::cli_alert_success("Transcript exported to {.file {path}}")
+        },
+        error = function(e) {
+          cli::cli_alert_danger("Failed to export: {conditionMessage(e)}")
         }
       )
     },

@@ -13,7 +13,7 @@ console_chat(
   verbose = FALSE,
   agent = "auto",
   skills = NULL,
-  working_dir = tempdir(),
+  working_dir = getwd(),
   sandbox_mode = "permissive",
   show_thinking = verbose,
   startup_dir = getwd(),
@@ -47,7 +47,9 @@ thinking output. Defaults to \code{FALSE} for a cleaner console UI.}
 the built-in console agent. Defaults to automatic skill discovery when
 \code{agent = "auto"}.}
 
-\item{working_dir}{Working directory for sandboxed console tools. Defaults to \code{tempdir()}.}
+\item{working_dir}{Working directory for sandboxed console tools. Defaults
+to the R session's current working directory (\code{getwd()}), so the agent
+works where you work; pass \code{tempdir()} to isolate tool runs instead.}
 
 \item{sandbox_mode}{Sandbox mode for the console agent: "strict", "permissive" (default), or "none".}
 
@@ -113,6 +115,7 @@ if (interactive()) {
   # Available commands in the chat:
   # /quit or /exit - End the chat
   # /save [path]   - Save session to file
+  # /export [path] - Export transcript as Markdown (.md) or R Markdown (.Rmd)
   # /load [path]   - Load session from file
   # /model         - Open the provider/model chooser
   # /model [id]    - Switch to a different model

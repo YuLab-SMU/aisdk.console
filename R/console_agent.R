@@ -15,7 +15,9 @@ NULL
 #' broad tool surface including R, image, Feishu, skill, and inspection tools.
 #'
 #'
-#' @param working_dir Working directory for sandboxed tool execution. Defaults to `tempdir()`.
+#' @param working_dir Working directory for sandboxed tool execution.
+#'   Defaults to the R session's current working directory (`getwd()`), so
+#'   the agent works where you work; pass `tempdir()` to isolate tool runs.
 #' @param sandbox_mode Sandbox mode: "strict", "permissive", or "none" (default: "permissive").
 #' @param startup_dir R session startup directory used for project-aware context. Defaults to `getwd()`.
 #' @param profile Console profile. `"minimal"` is the default Pi-like tool set;
@@ -31,7 +33,7 @@ NULL
 #'     session <- create_chat_session(model = "openai:gpt-4o", tools = tools)
 #' }
 #' }
-create_console_tools <- function(working_dir = tempdir(),
+create_console_tools <- function(working_dir = getwd(),
                                  sandbox_mode = "permissive",
                                  startup_dir = working_dir,
                                  profile = c("minimal", "legacy"),
@@ -1251,7 +1253,9 @@ create_console_tools <- function(working_dir = tempdir(),
 #' natural language interaction.
 #'
 #'
-#' @param working_dir Working directory for sandboxed tool execution. Defaults to `tempdir()`.
+#' @param working_dir Working directory for sandboxed tool execution.
+#'   Defaults to the R session's current working directory (`getwd()`), so
+#'   the agent works where you work; pass `tempdir()` to isolate tool runs.
 #' @param sandbox_mode Sandbox mode: "strict", "permissive", or "none" (default: "permissive").
 #' @param additional_tools Optional list of additional Tool objects to include.
 #' @param language Language for responses: "auto", "en", or "zh" (default: "auto").
@@ -1275,7 +1279,7 @@ create_console_tools <- function(working_dir = tempdir(),
 #'     console_chat("openai:gpt-4o", agent = agent)
 #' }
 #' }
-create_console_agent <- function(working_dir = tempdir(),
+create_console_agent <- function(working_dir = getwd(),
                                  sandbox_mode = "permissive",
                                  additional_tools = NULL,
                                  language = "auto",
