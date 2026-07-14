@@ -1,4 +1,18 @@
 test_that("create_console_agent creates valid agent", {
+    # Skill discovery must not depend on skill roots that happen to exist on
+    # the developer machine (e.g. ~/.agents/skills); provide one explicitly.
+    skill_root <- tempfile("console-agent-default-skills-")
+    dir.create(file.path(skill_root, "default-skill"), recursive = TRUE)
+    on.exit(unlink(skill_root, recursive = TRUE), add = TRUE)
+    writeLines(c(
+        "---",
+        "name: default-skill",
+        "description: Default console skill",
+        "---",
+        "Default skill body"
+    ), file.path(skill_root, "default-skill", "SKILL.md"))
+    withr::local_envvar(AISDK_SKILL_PATHS = skill_root)
+
     agent <- create_console_agent()
     expect_s3_class(agent, "Agent")
     expect_equal(agent$name, "ConsoleAgent")
@@ -33,6 +47,20 @@ test_that("minimal console agent attaches skill registry without skill tools", {
 })
 
 test_that("create_console_agent auto-loads local skill tools when available", {
+    # "Available" must come from a root this test controls, not from skill
+    # directories that happen to exist on the developer machine.
+    skill_root <- tempfile("console-agent-legacy-skills-")
+    dir.create(file.path(skill_root, "legacy-skill"), recursive = TRUE)
+    on.exit(unlink(skill_root, recursive = TRUE), add = TRUE)
+    writeLines(c(
+        "---",
+        "name: legacy-skill",
+        "description: Legacy console skill",
+        "---",
+        "Legacy skill body"
+    ), file.path(skill_root, "legacy-skill", "SKILL.md"))
+    withr::local_envvar(AISDK_SKILL_PATHS = skill_root)
+
     agent <- create_console_agent(profile = "legacy")
     tool_names <- sapply(agent$tools, function(t) t$name)
 
