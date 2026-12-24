@@ -31,8 +31,8 @@ A list of Tool objects.
 }
 \description{
 Create a set of tools optimized for console/terminal interaction.
-The default \code{"minimal"} profile exposes only \code{bash}, \code{read_file},
-\code{write_file}, and \code{edit_file}. Use \code{profile = "legacy"} for the prior
+The default \code{"minimal"} profile exposes \code{bash}, \code{read_file}, \code{write_file},
+\code{edit_file}, \code{r_eval}, and \code{r_session_state}. Use \code{profile = "legacy"} for the prior
 broad tool surface including R, image, Feishu, skill, and inspection tools.
 }
 \examples{

@@ -12,9 +12,10 @@ License: MIT + file LICENSE
 Encoding: UTF-8
 Roxygen: list(markdown = TRUE)
 RoxygenNote: 7.3.3
-Imports: aisdk, cli, rlang, jsonlite, digest, stats, tools, utils
+Imports: aisdk, cli, rlang, jsonlite, digest, grDevices, grid, png, stats,
+        tools, utils
 Suggests: testthat (>= 3.0.0), withr, R6, rstudioapi, callr, evaluate,
-        skimr
+        ggplot2, skimr
 Remotes: YuLab-SMU/aisdk
 Config/testthat/edition: 3
 URL: https://github.com/YuLab-SMU/aisdk.console

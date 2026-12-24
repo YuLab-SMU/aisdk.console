@@ -87,10 +87,15 @@ specific tool. The current implementation uses a shared frame builder for the
 status bar, tool timeline, and overlay surfaces, while preserving an
 append-only terminal fallback.
 
-By default, the console operates in minimal agent mode with four tools:
-\code{bash}, \code{read_file}, \code{write_file}, and \code{edit_file}. Set
+By default, the console operates in minimal agent mode with six tools:
+\code{bash}, \code{read_file}, \code{write_file}, \code{edit_file}, \code{r_eval}, and \code{r_session_state}. Set
 \code{profile = "legacy"} to restore the previous broad all-in-one agent, or
 \code{agent = NULL} for simple chat without tools.
+
+In Positron, the built-in agent shows previews of R plots in the Plots pane
+during chat. Plotting code still runs in a separate R process. To disable
+previews, set \code{options(aisdk.console.positron_plots = FALSE)} before starting
+the chat.
 }
 \examples{
 \donttest{

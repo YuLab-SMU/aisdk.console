@@ -10,8 +10,8 @@ NULL
 #' @title Create Console Tools
 #' @description
 #' Create a set of tools optimized for console/terminal interaction.
-#' The default `"minimal"` profile exposes only `bash`, `read_file`,
-#' `write_file`, and `edit_file`. Use `profile = "legacy"` for the prior
+#' The default `"minimal"` profile exposes `bash`, `read_file`, `write_file`,
+#' `edit_file`, `r_eval`, and `r_session_state`. Use `profile = "legacy"` for the prior
 #' broad tool surface including R, image, Feishu, skill, and inspection tools.
 #'
 #'
@@ -55,7 +55,7 @@ create_console_tools <- function(working_dir = getwd(),
             function(tool_obj) tool_obj$name %in% c("bash", "read_file", "write_file", "edit_file"),
             computer_tools
         )
-        return(c(minimal_computer, create_r_introspect_tools()))
+        return(console_plot_tools(c(minimal_computer, create_r_introspect_tools())))
     }
 
     computer_tools <- Filter(
@@ -1242,7 +1242,7 @@ create_console_tools <- function(working_dir = getwd(),
     )
 
     # Combine all tools
-    c(computer_tools, r_context_tools, create_r_introspect_tools(), console_specific)
+    console_plot_tools(c(computer_tools, r_context_tools, create_r_introspect_tools(), console_specific))
 }
 
 
@@ -1362,10 +1362,21 @@ build_console_system_prompt <- function(working_dir, startup_dir, sandbox_mode, 
         "Respond in English."
     }
 
+    plot_hint <- if (console_positron_plots()) {
+        paste0(
+            "Use `r_eval` for plots. Positron shows plots directly in its Plots pane. ",
+            "Use plot() or print(p) for ggplot objects in the same call. ",
+            "Only save a file when requested, and also print the plot when saving.\n"
+        )
+    } else {
+        ""
+    }
+
     if (identical(profile, "minimal")) {
         return(paste0(
             "You are R AI SDK Terminal Assistant.\n\n",
-            "Use a small computer tool set: `bash`, `read_file`, `write_file`, and `edit_file`.\n",
+            "Available tools include `bash`, `read_file`, `write_file`, `edit_file`, `r_eval`, and `r_session_state`.\n",
+            plot_hint,
             "Act directly when the task is clear. For file edits, read the file first, then use `edit_file` for targeted replacements or `write_file` for complete writes.\n",
             "If a tool fails, use the error as evidence and change approach instead of repeating the same call.\n",
             "For file encoding errors or garbled text, retry `read_file` with explicit encodings such as `GB18030`, `GBK`, `latin1`, or `CP1252`; use `bash` diagnostics like `file` or `iconv` only when needed.\n",
@@ -1392,6 +1403,7 @@ You have access to powerful tools to help users interact with their computer:
 - **read_file**: Read file contents
 - **write_file**: Create or modify files
 - **execute_r_code**: Run R code for data analysis and computation (Sandboxed)
+- **r_eval**: Evaluate R code in a separate R process. ", plot_hint, "
 - **execute_r_code_local**: Run R code directly in the user's workspace (auto-prompts for permission)
 - **list_r_objects**: List read-only objects from the session environment and RStudio/.GlobalEnv workspace
 - **inspect_r_object**: Inspect read-only structure of session or RStudio/.GlobalEnv objects

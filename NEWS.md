@@ -1,3 +1,8 @@
+# aisdk.console (development version)
+
+* The built-in console agent now shows R plots in Positron's Plots pane
+  during chat. Plotting code continues to run in an isolated R process.
+
 # aisdk.console 0.1.0
 
 * Initial release: the interactive terminal chat console extracted from the

@@ -24,10 +24,15 @@ NULL
 #' status bar, tool timeline, and overlay surfaces, while preserving an
 #' append-only terminal fallback.
 #'
-#' By default, the console operates in minimal agent mode with four tools:
-#' `bash`, `read_file`, `write_file`, and `edit_file`. Set
+#' By default, the console operates in minimal agent mode with six tools:
+#' `bash`, `read_file`, `write_file`, `edit_file`, `r_eval`, and `r_session_state`. Set
 #' `profile = "legacy"` to restore the previous broad all-in-one agent, or
 #' `agent = NULL` for simple chat without tools.
+#'
+#' In Positron, the built-in agent shows previews of R plots in the Plots pane
+#' during chat. Plotting code still runs in a separate R process. To disable
+#' previews, set `options(aisdk.console.positron_plots = FALSE)` before starting
+#' the chat.
 #'
 #' @param session A ChatSession object, a LanguageModelV1 object, or a model string ID to create a new session.
 #' @param system_prompt Optional system prompt (merged with agent prompt if agent is used).
