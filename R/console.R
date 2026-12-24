@@ -1234,12 +1234,13 @@ console_try_decode_utf8 <- function(bytes) {
 }
 
 #' @keywords internal
-console_can_use_raw_input <- function() {
-  if (!interactive() || .Platform$OS.type == "windows") {
-    return(FALSE)
-  }
-  status <- tryCatch(system2("test", c("-t", "0"), stdout = FALSE, stderr = FALSE), error = function(e) 1L)
-  identical(status, 0L)
+console_can_use_raw_input <- function(platform = .Platform,
+                                      is_interactive = interactive(),
+                                      stdin_tty = isatty(stdin())) {
+  # Positron's Ark kernel can inherit a TTY, but console input arrives via
+  # readline(). Reading raw bytes from that TTY would wait indefinitely.
+  is_interactive && platform$OS.type != "windows" &&
+    !identical(platform$GUI, "Positron") && stdin_tty
 }
 
 #' @keywords internal

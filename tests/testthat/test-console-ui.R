@@ -86,6 +86,17 @@ test_that("console input history recall navigates only chat input state", {
   expect_equal(aisdk.console:::console_input_history_recall(state, "", "next"), "draft")
 })
 
+test_that("Positron uses readline even when Ark inherits a TTY", {
+  can_use_raw <- aisdk.console:::console_can_use_raw_input
+  positron <- list(OS.type = "unix", GUI = "Positron")
+  terminal <- list(OS.type = "unix", GUI = "X11")
+
+  expect_false(can_use_raw(positron, is_interactive = TRUE, stdin_tty = TRUE))
+  expect_true(can_use_raw(terminal, is_interactive = TRUE, stdin_tty = TRUE))
+  expect_false(can_use_raw(terminal, is_interactive = TRUE, stdin_tty = FALSE))
+  expect_false(can_use_raw(terminal, is_interactive = FALSE, stdin_tty = TRUE))
+})
+
 test_that("raw console backspace redraws wide-character input", {
   output <- capture.output(
     remaining <- aisdk.console:::console_delete_last_raw_input_char("  ", c("你", "好")),
